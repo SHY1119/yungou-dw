@@ -15,6 +15,9 @@ import time
 
 import pandas as pd
 import streamlit as st
+import re
+from pathlib import Path
+from functools import lru_cache
 from pyecharts.charts import Bar, Line, Pie
 from pyecharts import options as opts
 import streamlit.components.v1 as components
@@ -41,6 +44,11 @@ def to_dataframe(rows):
         return None
     header = [c.split('.')[-1] for c in rows[0]]
     return pd.DataFrame(rows[1:], columns=header)
+
+
+@lru_cache(maxsize=1)
+def load_echarts_js():
+    return (Path(__file__).parent / 'static' / 'echarts.min.js').read_text(encoding='utf-8')
 
 
 def try_render_chart(df, key):
@@ -74,7 +82,13 @@ def try_render_chart(df, key):
             chart.add_yaxis(c, v)
         chart.set_global_opts(title_opts=opts.TitleOpts(title='📊 对比图'),
                               tooltip_opts=opts.TooltipOpts(trigger='axis'))
-    return chart.render_embed('c_' + key)
+    # render_embed 参数是 Jinja 模板名（默认 local.html），不是图表键
+    html = chart.render_embed()
+    # pyecharts 默认模板引用外网 CDN，内网/弱网环境会白屏；
+    # 改为内联镜像内置的本地 echarts.min.js，保证离线可用
+    return re.sub(r'<script[^>]*src="https://assets\.pyecharts\.org[^"]*"[^>]*>\s*</script>',
+                  lambda m: '<script>' + load_echarts_js() + '</script>',
+                  html, count=1)
 
 
 def run_query(q):
